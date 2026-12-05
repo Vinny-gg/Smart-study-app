@@ -1,0 +1,7 @@
+target/
+smartstudy.db
+smartstudy.db-shm
+smartstudy.db-wal
+.idea/
+.vscode/
+*.iml

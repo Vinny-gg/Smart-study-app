@@ -1,0 +1,15 @@
+services:
+  smart-study:
+    build: .
+    platform: linux/amd64
+    environment:
+      DISPLAY: :99
+      JAVA_TOOL_OPTIONS: -Djava.util.prefs.userRoot=/data/java-prefs
+      SMART_STUDY_DB_PATH: /data/smartstudy.db
+    volumes:
+      - smart-study-data:/data
+    ports:
+      - "127.0.0.1:6080:6080"
+
+volumes:
+  smart-study-data:

@@ -1,0 +1,231 @@
+SMART STUDY - CODE DOCUMENTATION
+================================
+
+OVERVIEW
+--------
+Smart Study is a Java desktop study application. It uses JavaFX for the
+interface, SQLite for local data storage, JDBC to connect Java to SQLite, and
+Maven to build and run the project. Its features include study-set management,
+flashcard review, multiple-choice quizzes, learning progress, and a persistent
+light/dark theme.
+
+
+PROJECT LAYOUT
+--------------
+
+pom.xml
+    Maven project configuration. Declares Java 17, JavaFX, SQLite JDBC, JUnit,
+    and plugins for compiling, testing, and launching the application.
+
+Dockerfile
+    Builds a Linux container with the Java runtime and desktop display
+    dependencies, then compiles and verifies the application.
+
+compose.yaml
+    Runs the container, mounts persistent application data, and exposes the
+    browser-based desktop viewer on localhost port 6080.
+
+docker/entrypoint.sh
+    Starts a virtual X display, VNC server, and noVNC browser viewer, then
+    launches the JavaFX application.
+
+src/main/java/com/smartstudy/Main.java
+    JavaFX application entry point. Initializes the database, constructs the
+    main controller, loads the stylesheet, and creates the application window.
+
+src/main/java/com/smartstudy/controllers/
+    MainController.java
+        Creates the shared application shell and header. Switches between the
+        dashboard, flashcards, quizzes, and progress screens.
+
+    StudySetController.java
+        Builds the dashboard, displays study-set summaries, and handles
+        creating, editing, and deleting study sets.
+
+    FlashcardController.java
+        Displays cards and implements reveal, previous/next, shuffle, status
+        updates, and add/edit/delete actions.
+
+    QuizController.java
+        Displays quiz questions and choices, provides immediate answer
+        feedback, calculates the final result, and saves completed attempts.
+
+    ProgressController.java
+        Displays per-set card status counts, quiz totals and averages, last
+        review time, and quiz-attempt history.
+
+    ThemeManager.java
+        Reads and writes the saved theme preference and applies the dark-mode
+        style class to JavaFX screens and dialogs.
+
+src/main/java/com/smartstudy/database/DatabaseManager.java
+    Creates SQLite connections, enables foreign-key enforcement, chooses the
+    database file path, and initializes tables if they do not already exist.
+
+src/main/java/com/smartstudy/managers/
+    StudySetManager.java
+        Reads and writes study sets.
+
+    FlashcardManager.java
+        Reads and writes flashcards and their Known/Needs Review status. Also
+        refreshes the study_progress totals when cards are added, deleted, or
+        reviewed.
+
+    QuizManager.java
+        Builds randomized quizzes from flashcards in a study set and saves
+        quiz-attempt scores.
+
+    ProgressManager.java
+        Reads progress summaries and quiz-attempt history for the dashboard.
+
+src/main/java/com/smartstudy/models/
+    StudySet.java
+        Immutable data record for a study set.
+
+    Flashcard.java
+        Immutable data record for a flashcard, including its set, question,
+        answer, status, and creation time.
+
+    Quiz.java
+        Immutable quiz and question data. Each question contains its prompt,
+        answer choices, and correct answer.
+
+    QuizAttempt.java
+        Immutable record of a saved quiz result.
+
+src/main/resources/styles.css
+    Application colors, typography, controls, cards, and light/dark theme
+    styles.
+
+src/test/java/com/smartstudy/managers/StudyFlowTest.java
+    Focused tests for database persistence, progress updates, quiz generation,
+    validation, and cascading deletion.
+
+
+APPLICATION STARTUP
+-------------------
+1. Main.main() calls JavaFX's launch method.
+2. Main.start() creates DatabaseManager and initializes the SQLite schema.
+3. Main creates MainController and the JavaFX Scene.
+4. The stylesheet is loaded from src/main/resources/styles.css.
+5. MainController constructs the managers and screen controllers and shows the
+   dashboard.
+
+
+DATABASE
+--------
+The default database filename is smartstudy.db in the current working
+directory. Set SMART_STUDY_DB_PATH to use another location. In Docker Compose,
+the database path is /data/smartstudy.db and /data is a named persistent volume.
+
+Tables:
+
+study_sets
+    One row for each study set. Stores title, description, and creation time.
+
+flashcards
+    One row per flashcard. set_id links each card to its study set. Status is
+    either KNOWN or NEEDS_REVIEW. Deleting a study set cascades to its cards.
+
+quiz_attempts
+    One row for each completed quiz. Stores the set, correct-answer count,
+    question count, percentage, and completion time. Deleting a set cascades to
+    its quiz history.
+
+study_progress
+    One summary row per study set. Stores the number of known cards, cards to
+    review, and most recent flashcard-review time. Card status changes update
+    this summary.
+
+DatabaseManager enables SQLite foreign keys on every connection. SQL values
+from the application are passed through PreparedStatement parameters.
+
+
+STUDY-SET AND FLASHCARD FLOW
+----------------------------
+The dashboard asks StudySetManager for study sets and FlashcardManager for card
+counts. Users can create, edit, or delete a set. Removing a set also removes
+its related cards, progress row, and quiz history using database cascades.
+
+Opening Flashcards loads the selected set's cards. The card screen supports:
+    - Reveal or hide the answer.
+    - Move to the previous or next card.
+    - Shuffle the card order.
+    - Mark a card Known or Needs Review.
+    - Add, edit, or delete a card.
+
+Card content and review statuses are written to SQLite, so they remain after
+the application closes.
+
+
+QUIZ FLOW
+---------
+QuizManager loads the selected set's cards. A quiz requires at least two cards
+and at least two different answers. It randomizes question order, builds each
+question's distractors from other answers in that same set, limits choices to
+the correct answer plus up to three distinct distractors, then shuffles choice
+order. Each question has exactly one correct answer.
+
+QuizController accepts one answer per question and immediately displays
+correct/incorrect feedback. When the quiz is finished, QuizManager saves the
+score, total questions, and percentage in quiz_attempts. ProgressController
+shows the saved attempt history.
+
+
+PROGRESS AND THEME
+------------------
+ProgressManager summarizes flashcard status totals, quiz-attempt counts,
+average quiz score, and last flashcard review for each set. It also returns
+individual attempts ordered newest first.
+
+Use the Dark mode button in the main header to switch themes. ThemeManager saves
+the preference in Java Preferences. The Docker configuration stores Java
+Preferences under /data/java-prefs, so the theme choice persists with the
+application's Docker data volume. Set names, card text, and quiz history are
+stored in SQLite and are separate from the theme preference.
+
+
+BUILD, TEST, AND RUN LOCALLY
+----------------------------
+Requirements: Java 17 or newer and Maven.
+
+Run tests and package verification:
+
+    mvn clean verify
+
+Launch the JavaFX application:
+
+    mvn javafx:run
+
+
+RUN WITH DOCKER
+---------------
+Requirements: Docker with Docker Compose. The image targets linux/amd64 because
+JavaFX's Maven distribution does not provide the Linux ARM64 artifacts used by
+this project. Apple Silicon Docker environments may run it with emulation.
+
+From the folder containing compose.yaml:
+
+    docker compose up --build -d
+
+Open the application desktop in a browser:
+
+    http://localhost:6080/vnc.html?autoconnect=true&resize=scale
+
+Stop the app:
+
+    docker compose down
+
+The named Docker volume preserves the SQLite database and theme preference
+across container restarts. Do not run "docker compose down --volumes" unless
+you intend to remove the saved data.
+
+
+TEST COVERAGE
+-------------
+StudyFlowTest uses a temporary SQLite database for each test. It checks:
+    - Study set and flashcard persistence.
+    - Known and Needs Review progress totals.
+    - Quiz option correctness and saved attempt scores.
+    - Cascading removal of study-set data.
+    - Validation of required fields and quiz prerequisites.

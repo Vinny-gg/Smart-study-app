@@ -1,0 +1,9 @@
+.git
+.gitignore
+.idea
+.vscode
+target
+*.iml
+smartstudy.db
+smartstudy.db-shm
+smartstudy.db-wal
