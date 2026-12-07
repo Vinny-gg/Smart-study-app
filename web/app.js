@@ -1,0 +1,542 @@
+"use strict";
+
+(() => {
+  const STORAGE_KEY = "smart-study-web-v1";
+  const THEME_KEY = "smart-study-web-theme";
+  const main = document.querySelector("#main");
+  const dialog = document.querySelector("#edit-dialog");
+  const backupInput = document.querySelector("#backup-file");
+  const toast = document.querySelector("#toast");
+  const state = { data: { sets: [] }, page: "dashboard", setId: null, cardIndex: 0, revealed: false, quiz: null };
+  let toastTimer;
+
+  function showToast(message) {
+    toast.textContent = message;
+    toast.classList.add("visible");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("visible"), 3500);
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, character => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[character]);
+  }
+
+  function newId() {
+    return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
+
+  function loadData() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (!saved) return { sets: [] };
+      return normalizeData(JSON.parse(saved));
+    } catch (error) {
+      showToast(`Could not load saved data: ${error.message}`);
+      return { sets: [] };
+    }
+  }
+
+  function normalizeData(parsed) {
+    if (!parsed || !Array.isArray(parsed.sets)) throw new Error("The saved study data has an invalid format.");
+    return {
+      sets: parsed.sets.map(set => {
+        if (!set || typeof set !== "object" || typeof set.title !== "string" ||
+            !Array.isArray(set.cards) || set.cards.some(card =>
+              !card || typeof card !== "object" || typeof card.front !== "string" || typeof card.back !== "string")) {
+          throw new Error("A study set or flashcard has an invalid format.");
+        }
+        return {
+          id: String(set.id ?? newId()),
+          title: String(set.title ?? "Untitled set"),
+          description: String(set.description ?? ""),
+          createdAt: String(set.createdAt ?? new Date().toISOString()),
+          cards: set.cards.map(card => ({
+            id: String(card.id ?? newId()),
+            front: String(card.front ?? ""),
+            back: String(card.back ?? ""),
+            status: card.status === "KNOWN" ? "KNOWN" : "NEEDS_REVIEW",
+            createdAt: String(card.createdAt ?? new Date().toISOString())
+          })),
+          attempts: Array.isArray(set.attempts) ? set.attempts.filter(attempt =>
+            attempt && Number.isFinite(attempt.score) && Number.isFinite(attempt.totalQuestions) &&
+            attempt.totalQuestions > 0 && attempt.score >= 0 && attempt.score <= attempt.totalQuestions
+          ).map(attempt => ({
+            score: attempt.score,
+            totalQuestions: attempt.totalQuestions,
+            percentage: attempt.score * 100 / attempt.totalQuestions,
+            completedAt: String(attempt.completedAt ?? new Date().toISOString())
+          })) : [],
+          lastStudiedAt: set.lastStudiedAt ? String(set.lastStudiedAt) : null
+        };
+      })
+    };
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+      return true;
+    } catch (error) {
+      showToast(`Could not save your changes: ${error.message}. Export a backup and free browser storage.`);
+      return false;
+    }
+  }
+
+  function getSet(setId = state.setId) {
+    return state.data.sets.find(set => set.id === setId) ?? null;
+  }
+
+  function formatDate(date) {
+    if (!date) return "Not studied yet";
+    const parsed = new Date(date);
+    return Number.isNaN(parsed.getTime()) ? "Date unavailable" : parsed.toLocaleString(undefined, {
+      dateStyle: "medium", timeStyle: "short"
+    });
+  }
+
+  function setTheme(theme) {
+    const selected = theme === "dark" ? "dark" : "light";
+    document.documentElement.dataset.theme = selected;
+    document.querySelector('[data-action="theme"]').textContent = selected === "dark" ? "Light mode" : "Dark mode";
+    try {
+      localStorage.setItem(THEME_KEY, selected);
+    } catch (error) {
+      showToast(`Could not save your theme preference: ${error.message}`);
+    }
+  }
+
+  function renderHeader() {
+    document.querySelectorAll(".nav-button").forEach(button => {
+      button.classList.toggle("active", (state.page === "dashboard" && button.dataset.action === "home") ||
+        (state.page === "progress" && button.dataset.action === "progress"));
+    });
+  }
+
+  function renderDashboard() {
+    const cardCount = state.data.sets.reduce((sum, set) => sum + set.cards.length, 0);
+    const quizCount = state.data.sets.reduce((sum, set) => sum + set.attempts.length, 0);
+    const sets = state.data.sets.map(set => {
+      const canQuiz = set.cards.length >= 2 && new Set(set.cards.map(card => card.back)).size >= 2;
+      return `
+        <article class="study-card">
+          <div class="study-card-top">
+            <div>
+              <h3>${escapeHtml(set.title)}</h3>
+              <p class="muted">${set.cards.length} ${set.cards.length === 1 ? "flashcard" : "flashcards"}</p>
+            </div>
+            <div class="card-actions">
+              <button class="button secondary small" data-action="edit-set" data-id="${escapeHtml(set.id)}">Edit</button>
+              <button class="button danger small" data-action="delete-set" data-id="${escapeHtml(set.id)}">Delete</button>
+            </div>
+          </div>
+          <p class="muted">${escapeHtml(set.description || "No description yet.")}</p>
+          <div class="card-actions">
+            <button class="button secondary" data-action="study" data-id="${escapeHtml(set.id)}">Flashcards</button>
+            <button class="button primary" data-action="start-quiz" data-id="${escapeHtml(set.id)}" ${canQuiz ? "" : "disabled"}
+              title="${canQuiz ? "" : "Add at least two cards with different answers to quiz."}">Take quiz</button>
+          </div>
+        </article>`;
+    }).join("");
+
+    main.innerHTML = `
+      <section class="page-heading">
+        <div><h1>Your study dashboard</h1><p class="subtitle">Build a routine, one small session at a time.</p></div>
+        <button class="button primary" data-action="new-set">+ New study set</button>
+      </section>
+      <section class="stats-grid" aria-label="Study totals">
+        <article class="stat-card"><span class="stat-label">STUDY SETS</span><strong class="stat-value">${state.data.sets.length}</strong></article>
+        <article class="stat-card"><span class="stat-label">FLASHCARDS</span><strong class="stat-value">${cardCount}</strong></article>
+        <article class="stat-card"><span class="stat-label">QUIZZES COMPLETED</span><strong class="stat-value">${quizCount}</strong></article>
+      </section>
+      <section aria-labelledby="sets-heading">
+        <div class="section-heading"><h2 id="sets-heading">Your study sets</h2></div>
+        ${sets
+          ? `<div class="study-grid">${sets}</div>`
+          : `<div class="empty-card"><h2>A fresh start</h2><p class="muted">Create your first study set, then add cards to start learning.</p></div>`}
+      </section>`;
+  }
+
+  function renderFlashcards() {
+    const set = getSet();
+    if (!set) return navigate("dashboard");
+    const cards = set.cards;
+    if (!cards.length) {
+      main.innerHTML = `
+        <div class="screen-header">
+          <button class="button secondary" data-action="home">← Dashboard</button>
+          <div><h1>${escapeHtml(set.title)} · Flashcards</h1><p class="subtitle">Add your first question and answer.</p></div>
+        </div>
+        <div class="empty-card"><h2>No flashcards yet</h2><p class="muted">Add a card to start reviewing this set.</p>
+          <button class="button primary" data-action="new-card">+ Add flashcard</button></div>`;
+      return;
+    }
+    state.cardIndex = Math.min(state.cardIndex, cards.length - 1);
+    const card = cards[state.cardIndex];
+    main.innerHTML = `
+      <div class="screen-header">
+        <button class="button secondary" data-action="home">← Dashboard</button>
+        <div><h1>${escapeHtml(set.title)} · Flashcards</h1><p class="subtitle">Reveal the answer and mark how well you know it.</p></div>
+      </div>
+      <section class="flashcard-screen">
+        <div class="flashcard-toolbar">
+          <span class="flashcard-counter">${state.cardIndex + 1} / ${cards.length}</span>
+          <div class="card-actions">
+            <button class="button secondary small" data-action="shuffle">⇄ Shuffle</button>
+            <button class="button secondary small" data-action="new-card">+ Add card</button>
+            <button class="button secondary small" data-action="edit-card" data-id="${escapeHtml(card.id)}">Edit</button>
+            <button class="button danger small" data-action="delete-card" data-id="${escapeHtml(card.id)}">Delete</button>
+          </div>
+        </div>
+        <article class="flashcard">
+          <span class="flashcard-label">QUESTION</span>
+          <div class="flashcard-question">${escapeHtml(card.front)}</div>
+          ${state.revealed ? `<div class="flashcard-answer">${escapeHtml(card.back)}</div>` : ""}
+        </article>
+        <div class="flashcard-controls">
+          <button class="button secondary" data-action="previous" ${state.cardIndex === 0 ? "disabled" : ""}>← Previous</button>
+          <button class="button secondary" data-action="reveal">${state.revealed ? "Hide answer" : "Reveal answer"}</button>
+          <button class="button secondary" data-action="next" ${state.cardIndex === cards.length - 1 ? "disabled" : ""}>Next →</button>
+        </div>
+        <div class="status-controls">
+          <button class="button review" data-action="mark-review">↻ Needs review</button>
+          <button class="button success" data-action="mark-known">✓ Known</button>
+          <span class="muted">Current status: ${card.status === "KNOWN" ? "Known" : "Needs Review"}</span>
+        </div>
+      </section>`;
+  }
+
+  function renderQuiz() {
+    const quiz = state.quiz;
+    const question = quiz?.questions[quiz.index];
+    if (!question) return navigate("dashboard");
+    main.innerHTML = `
+      <div class="screen-header">
+        <button class="button secondary" data-action="home">← Exit quiz</button>
+        <div><h1>${escapeHtml(quiz.title)} · Quiz</h1><p class="subtitle">Choose the best answer. Feedback appears right away.</p></div>
+      </div>
+      <section class="quiz-screen">
+        <div class="quiz-progress">QUESTION ${quiz.index + 1} OF ${quiz.questions.length}</div>
+        <h2 class="quiz-prompt">${escapeHtml(question.prompt)}</h2>
+        <div class="quiz-options">
+          ${question.options.map(option => {
+            const resultClass = quiz.answered
+              ? option === question.answer ? "correct" : option === quiz.selected ? "incorrect" : ""
+              : "";
+            return `<button class="quiz-option ${resultClass}" data-action="answer" data-answer="${escapeHtml(option)}" ${quiz.answered ? "disabled" : ""}>${escapeHtml(option)}</button>`;
+          }).join("")}
+        </div>
+        <p class="quiz-feedback ${quiz.answered ? (quiz.correct ? "correct" : "incorrect") : ""}" aria-live="polite">
+          ${quiz.answered ? quiz.correct ? "Correct — nice work!" : `Not quite. The answer is: ${escapeHtml(question.answer)}` : ""}
+        </p>
+        <button class="button primary" data-action="next-question" ${quiz.answered ? "" : "disabled"}>
+          ${quiz.index === quiz.questions.length - 1 ? "Finish quiz" : "Next question →"}
+        </button>
+      </section>`;
+  }
+
+  function renderQuizResult() {
+    const quiz = state.quiz;
+    const percentage = Math.round(quiz.score * 100 / quiz.questions.length);
+    main.innerHTML = `
+      <section class="result-card">
+        <span class="eyebrow">QUIZ COMPLETE</span>
+        <strong class="result-score">${quiz.score} / ${quiz.questions.length}</strong>
+        <h2>${percentage}% correct</h2>
+        <p class="muted">${percentage === 100 ? "Perfect score! Keep it up." : "Every attempt helps strengthen what you know."}</p>
+        <button class="button primary" data-action="home">Back to dashboard</button>
+      </section>`;
+  }
+
+  function renderProgress() {
+    const cards = state.data.sets.map(set => {
+      const known = set.cards.filter(card => card.status === "KNOWN").length;
+      const needsReview = set.cards.length - known;
+      const average = set.attempts.length
+        ? Math.round(set.attempts.reduce((sum, attempt) => sum + attempt.percentage, 0) / set.attempts.length)
+        : null;
+      const history = [...set.attempts].reverse().map(attempt => `
+        <div class="history-row"><span>${escapeHtml(formatDate(attempt.completedAt))}</span>
+          <span>${attempt.score}/${attempt.totalQuestions} · ${Math.round(attempt.percentage)}%</span></div>`).join("");
+      return `
+        <article class="panel progress-card">
+          <h3>${escapeHtml(set.title)}</h3>
+          <div class="progress-facts">
+            <span>${known} known</span><span>${needsReview} to review</span>
+            <span>${set.attempts.length} ${set.attempts.length === 1 ? "quiz" : "quizzes"}</span>
+            <span>${average === null ? "—" : `${average}%`} average score</span>
+          </div>
+          <p class="muted">Last flashcard review: ${escapeHtml(formatDate(set.lastStudiedAt))}</p>
+          ${history ? `<div><span class="eyebrow">QUIZ HISTORY</span><div class="history-list">${history}</div></div>` : ""}
+        </article>`;
+    }).join("");
+    main.innerHTML = `
+      <section class="page-heading"><div><h1>Learning progress</h1><p class="subtitle">A clear view of your practice across your study sets.</p></div></section>
+      ${cards ? `<section class="progress-list">${cards}</section>` :
+        `<div class="empty-card"><h2>Your progress starts here</h2><p class="muted">Create a study set and start reviewing cards or taking quizzes.</p></div>`}`;
+  }
+
+  function render() {
+    renderHeader();
+    if (state.page === "dashboard") renderDashboard();
+    else if (state.page === "flashcards") renderFlashcards();
+    else if (state.page === "quiz") renderQuiz();
+    else if (state.page === "quiz-result") renderQuizResult();
+    else renderProgress();
+  }
+
+  function navigate(page) {
+    state.page = page;
+    if (page === "dashboard" || page === "progress") state.quiz = null;
+    render();
+    main.focus({ preventScroll: true });
+  }
+
+  function openSetDialog(set = null) {
+    dialog.innerHTML = `
+      <form class="modal-form" method="dialog" id="set-form">
+        <h2 class="modal-heading">${set ? "Edit study set" : "Create a study set"}</h2>
+        <label class="field">Name<input name="title" maxlength="100" required placeholder="e.g. Biology midterm" value="${escapeHtml(set?.title ?? "")}"></label>
+        <label class="field">Description<textarea name="description" maxlength="500" placeholder="What are you studying?">${escapeHtml(set?.description ?? "")}</textarea></label>
+        <div class="modal-actions"><button class="button secondary" type="button" data-action="close-dialog">Cancel</button>
+        <button class="button primary" type="submit">${set ? "Save changes" : "Create set"}</button></div>
+      </form>`;
+    dialog.showModal();
+    dialog.querySelector("#set-form").addEventListener("submit", event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const title = String(form.get("title") ?? "").trim();
+      if (!title) return showToast("Study set name cannot be empty.");
+      const description = String(form.get("description") ?? "").trim();
+      if (set) {
+        set.title = title;
+        set.description = description;
+      } else {
+        state.data.sets.push({ id: newId(), title, description, createdAt: new Date().toISOString(), cards: [], attempts: [], lastStudiedAt: null });
+      }
+      persist();
+      dialog.close();
+      navigate("dashboard");
+    });
+    dialog.querySelector('input[name="title"]').focus();
+  }
+
+  function openCardDialog(set, card = null) {
+    dialog.innerHTML = `
+      <form class="modal-form" method="dialog" id="card-form">
+        <h2 class="modal-heading">${card ? "Edit flashcard" : "Add flashcard"}</h2>
+        <label class="field">Front<input name="front" maxlength="1000" required placeholder="Question or term" value="${escapeHtml(card?.front ?? "")}"></label>
+        <label class="field">Back<textarea name="back" maxlength="2000" required placeholder="Answer or definition">${escapeHtml(card?.back ?? "")}</textarea></label>
+        <div class="modal-actions"><button class="button secondary" type="button" data-action="close-dialog">Cancel</button>
+        <button class="button primary" type="submit">Save card</button></div>
+      </form>`;
+    dialog.showModal();
+    dialog.querySelector("#card-form").addEventListener("submit", event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const front = String(form.get("front") ?? "").trim();
+      const back = String(form.get("back") ?? "").trim();
+      if (!front || !back) return showToast("Both the question and answer are required.");
+      if (card) {
+        card.front = front;
+        card.back = back;
+      } else {
+        set.cards.push({ id: newId(), front, back, status: "NEEDS_REVIEW", createdAt: new Date().toISOString() });
+        state.cardIndex = set.cards.length - 1;
+      }
+      persist();
+      dialog.close();
+      state.revealed = false;
+      render();
+    });
+    dialog.querySelector('input[name="front"]').focus();
+  }
+
+  function shuffle(items) {
+    for (let index = items.length - 1; index > 0; index--) {
+      const swap = Math.floor(Math.random() * (index + 1));
+      [items[index], items[swap]] = [items[swap], items[index]];
+    }
+    return items;
+  }
+
+  function startQuiz(set) {
+    if (set.cards.length < 2 || new Set(set.cards.map(card => card.back)).size < 2) {
+      showToast("Add at least two cards with different answers before starting a quiz.");
+      return;
+    }
+    const questions = shuffle([...set.cards]).map(card => {
+      const distractors = [...new Set(set.cards.filter(other => other.id !== card.id).map(other => other.back))]
+        .filter(answer => answer !== card.back);
+      return { prompt: card.front, answer: card.back, options: shuffle([card.back, ...shuffle(distractors).slice(0, 3)]) };
+    });
+    state.quiz = { title: set.title, setId: set.id, questions, index: 0, score: 0, answered: false, correct: false, selected: null };
+    navigate("quiz");
+  }
+
+  function finishQuiz() {
+    const quiz = state.quiz;
+    const set = getSet(quiz.setId);
+    if (set) {
+      set.attempts.push({
+        score: quiz.score,
+        totalQuestions: quiz.questions.length,
+        percentage: quiz.score * 100 / quiz.questions.length,
+        completedAt: new Date().toISOString()
+      });
+      persist();
+    }
+    state.page = "quiz-result";
+    render();
+  }
+
+  function exportBackup() {
+    const backup = { format: "smart-study-backup", version: 1, exportedAt: new Date().toISOString(), data: state.data };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `smart-study-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast("Study data backup downloaded.");
+  }
+
+  async function importBackup(file) {
+    try {
+      const backup = JSON.parse(await file.text());
+      const imported = backup?.format === "smart-study-backup" ? backup.data : backup;
+      const normalized = normalizeData(imported);
+      if (!window.confirm("Importing replaces this browser's current study sets and quiz history. Continue?")) return;
+      const previous = state.data;
+      state.data = normalized;
+      if (!persist()) {
+        state.data = previous;
+        return;
+      }
+      navigate("dashboard");
+      showToast("Backup imported.");
+    } catch (error) {
+      showToast(`Could not import backup: ${error.message}`);
+    } finally {
+      backupInput.value = "";
+    }
+  }
+
+  function handleAction(action, button) {
+    const id = button.dataset.id;
+    const set = id ? getSet(id) : getSet();
+    switch (action) {
+      case "home": navigate("dashboard"); break;
+      case "progress": navigate("progress"); break;
+      case "theme":
+        setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+        break;
+      case "new-set": openSetDialog(); break;
+      case "edit-set": if (set) openSetDialog(set); break;
+      case "delete-set":
+        if (set && window.confirm(`Delete "${set.title}" and all its flashcards and quiz history?`)) {
+          state.data.sets = state.data.sets.filter(item => item.id !== set.id);
+          persist();
+          render();
+        }
+        break;
+      case "study":
+        if (set) {
+          state.setId = set.id;
+          state.cardIndex = 0;
+          state.revealed = false;
+          navigate("flashcards");
+        }
+        break;
+      case "start-quiz": if (set) startQuiz(set); break;
+      case "new-card": if (set) openCardDialog(set); break;
+      case "edit-card":
+        if (set) {
+          const card = set.cards.find(item => item.id === id);
+          if (card) openCardDialog(set, card);
+        }
+        break;
+      case "delete-card":
+        if (set && window.confirm("Delete this flashcard? This cannot be undone.")) {
+          set.cards = set.cards.filter(card => card.id !== id);
+          state.cardIndex = Math.max(0, Math.min(state.cardIndex, set.cards.length - 1));
+          state.revealed = false;
+          persist();
+          render();
+        }
+        break;
+      case "reveal": state.revealed = !state.revealed; render(); break;
+      case "previous": state.cardIndex--; state.revealed = false; render(); break;
+      case "next": state.cardIndex++; state.revealed = false; render(); break;
+      case "shuffle":
+        if (set) shuffle(set.cards);
+        state.cardIndex = 0;
+        state.revealed = false;
+        persist();
+        render();
+        break;
+      case "mark-known":
+      case "mark-review":
+        if (set?.cards[state.cardIndex]) {
+          set.cards[state.cardIndex].status = action === "mark-known" ? "KNOWN" : "NEEDS_REVIEW";
+          set.lastStudiedAt = new Date().toISOString();
+          persist();
+          render();
+        }
+        break;
+      case "answer":
+        if (state.quiz && !state.quiz.answered) {
+          const question = state.quiz.questions[state.quiz.index];
+          state.quiz.selected = button.dataset.answer;
+          state.quiz.correct = state.quiz.selected === question.answer;
+          state.quiz.answered = true;
+          if (state.quiz.correct) state.quiz.score++;
+          render();
+        }
+        break;
+      case "next-question":
+        if (state.quiz?.answered) {
+          if (state.quiz.index === state.quiz.questions.length - 1) finishQuiz();
+          else {
+            state.quiz.index++;
+            state.quiz.answered = false;
+            state.quiz.correct = false;
+            state.quiz.selected = null;
+            render();
+          }
+        }
+        break;
+      case "export": exportBackup(); break;
+      case "import": backupInput.click(); break;
+      case "close-dialog": dialog.close(); break;
+      default: break;
+    }
+  }
+
+  document.addEventListener("click", event => {
+    const button = event.target.closest("[data-action]");
+    if (!button || button.disabled) return;
+    if (button.tagName === "A") event.preventDefault();
+    handleAction(button.dataset.action, button);
+  });
+  backupInput.addEventListener("change", () => {
+    if (backupInput.files?.[0]) importBackup(backupInput.files[0]);
+  });
+  dialog.addEventListener("click", event => {
+    if (event.target === dialog) dialog.close();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && dialog.open) dialog.close();
+  });
+
+  state.data = loadData();
+  try {
+    setTheme(localStorage.getItem(THEME_KEY) ?? "light");
+  } catch (error) {
+    setTheme("light");
+    showToast(`Theme preference could not be loaded: ${error.message}`);
+  }
+  render();
+})();

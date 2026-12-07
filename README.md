@@ -2,6 +2,16 @@
 
 Smart Study is a Java desktop study app built with JavaFX and SQLite. Create study sets, practice with editable flashcards, take automatically generated multiple-choice quizzes, and track your progress locally.
 
+The repository also includes a browser-based edition in `web/`, configured for one-click static hosting on Render. It saves data in that browser's local storage; use Export/Import to move or back up your study data. Browser data is not shared between visitors or devices.
+
+## Deploy the web edition to Render
+
+1. In Render, choose **New → Blueprint** and connect the `Vinny-gg/Smart-study-app` GitHub repository. The `render.yaml` blueprint creates a free static site from the `web/` directory.
+2. After deployment completes, open the `onrender.com` URL Render provides.
+3. Use **Export** periodically to download a JSON backup. To continue on another browser, use **Import** and select that backup.
+
+The Render site is the browser edition; the JavaFX application remains available for local and Docker use below.
+
 ## Requirements
 
 - Java 17 or newer
@@ -44,6 +54,8 @@ src/main/java/com/smartstudy/
   models/       StudySet, Flashcard, Quiz, and QuizAttempt data models
 src/main/resources/styles.css
 src/test/java/  Focused database and study-flow tests
+web/            Static browser edition for Render hosting
+render.yaml     Render Blueprint for the static site
 ```
 
 ## Features

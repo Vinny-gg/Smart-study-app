@@ -21,6 +21,16 @@ Dockerfile
     Builds a Linux container with the Java runtime and desktop display
     dependencies, then compiles and verifies the application.
 
+render.yaml
+    Render Blueprint that publishes the browser edition as a static site from
+    the web/ directory.
+
+web/
+    Self-contained browser edition, with HTML, CSS, and JavaScript. Render
+    serves these files directly; no Java process or database server is needed.
+    Study data is stored in each browser's local storage and can be exported
+    to or imported from a JSON backup file.
+
 compose.yaml
     Runs the container, mounts persistent application data, and exposes the
     browser-based desktop viewer on localhost port 6080.
@@ -219,6 +229,20 @@ Stop the app:
 The named Docker volume preserves the SQLite database and theme preference
 across container restarts. Do not run "docker compose down --volumes" unless
 you intend to remove the saved data.
+
+
+DEPLOY THE WEB EDITION TO RENDER
+--------------------------------
+The browser edition is configured in render.yaml. In Render, create a
+Blueprint and connect the GitHub repository. Render reads the Blueprint and
+publishes the web/ directory as a static website. Open the onrender.com URL
+Render assigns to the static site.
+
+The browser edition stores study sets, flashcards, review statuses, and quiz
+history in local storage on the current browser and device. It does not have
+accounts or synchronize data between visitors or devices. Use the Export
+button to download a JSON backup, and Import to restore that backup in another
+browser. Back up important study data periodically.
 
 
 TEST COVERAGE
