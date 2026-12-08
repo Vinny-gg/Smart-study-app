@@ -426,7 +426,7 @@
 
   function handleAction(action, button) {
     const id = button.dataset.id;
-    const set = id ? getSet(id) : getSet();
+    const set = id && action !== "edit-card" && action !== "delete-card" ? getSet(id) : getSet();
     switch (action) {
       case "home": navigate("dashboard"); break;
       case "progress": navigate("progress"); break;
