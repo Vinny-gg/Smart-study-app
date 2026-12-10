@@ -4,14 +4,14 @@ Smart Study is a Java desktop study app built with JavaFX and SQLite. Create stu
 
 The repository also includes a browser-based edition in `web/`, configured for one-click static hosting on Render. It saves data in that browser's local storage; use Export/Import to move or back up your study data. Browser data is not shared between visitors or devices.
 
-On the browser dashboard, choose **Create from file** for local text-pattern card creation, or **Create with AI** to identify important concepts and infer definitions from context. Both support PDF, DOCX, TXT, Markdown, and CSV; PDF and Word readers load from a CDN, and scanned/image-only PDFs need OCR first. AI mode sends the extracted text (up to 50,000 characters) to OpenAI after you confirm. Review and edit the generated cards.
+On the browser dashboard, choose **Create from file** for local text-pattern card creation, or **Create with AI** to identify important concepts and infer definitions from context. Both support PDF, DOCX, TXT, Markdown, and CSV; PDF and Word readers load from a CDN, and scanned/image-only PDFs need OCR first. AI mode sends the extracted text (up to 50,000 characters) to Google Gemini after you confirm. The configured Gemini free tier may use submitted content to improve Google products; do not use confidential files. Review and edit the generated cards.
 
 ## Deploy the web edition to Render
 
 1. In Render, choose **New → Blueprint** and connect the `Vinny-gg/Smart-study-app` GitHub repository. The `render.yaml` blueprint creates the free static site from `web/` and the Node AI service from `api/`.
-2. Set `OPENAI_API_KEY` in the `smart-study-ai-api` service's Render environment variables. Keep the key in Render; never add it to the browser code or GitHub. `ALLOWED_ORIGINS` is set to `https://smart-study-ggrw.onrender.com`; update it if Render gives your static site a different URL.
+2. Set `GEMINI_API_KEY` in the `smart-study-ai-api` service's Render environment variables. Create the key in Google AI Studio and keep it in Render; never add it to browser code or GitHub. `ALLOWED_ORIGINS` is set to `https://smart-study-ggrw.onrender.com`; update it if Render gives your static site a different URL.
 3. After deployment completes, open the `onrender.com` URL Render provides.
-4. OpenAI API usage may incur charges; set a usage limit in your OpenAI account. The AI service limits each request to 50,000 characters, each IP to five requests per ten minutes, and all users together to 30 requests per day.
+4. The default `gemini-4-hydrogen` model is listed with free-tier access in Google’s pricing documentation, but free-tier quotas and availability can change. Google may use free-tier content to improve products. The AI service limits each request to 50,000 characters, each IP to five requests per ten minutes, and all users together to 30 requests per day.
 5. Use **Export** periodically to download a JSON backup. To continue on another browser, use **Import** and select that backup.
 
 The Render site is the browser edition; the JavaFX application remains available for local and Docker use below.
@@ -59,7 +59,7 @@ src/main/java/com/smartstudy/
 src/main/resources/styles.css
 src/test/java/  Focused database and study-flow tests
 web/            Static browser edition for Render hosting
-api/            Small Node service that keeps the OpenAI API key server-side
+api/            Small Node service that keeps the Gemini API key server-side
 render.yaml     Render Blueprint for the static site
 ```
 

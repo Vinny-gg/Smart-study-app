@@ -13,9 +13,9 @@ services:
     startCommand: npm start
     healthCheckPath: /healthz
     envVars:
-      - key: OPENAI_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
-      - key: OPENAI_MODEL
-        value: gpt-4o-mini
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
       - key: ALLOWED_ORIGINS
         value: https://smart-study-ggrw.onrender.com

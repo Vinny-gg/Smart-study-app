@@ -671,7 +671,7 @@
         sourceInput.click();
         break;
       case "ai-create-from-file":
-        if (window.confirm("AI import sends the document’s extracted text to OpenAI to create study cards. Continue?")) {
+        if (window.confirm("AI import sends the document’s extracted text to Google Gemini to create study cards. The Gemini free tier may use submitted content to improve Google products; do not use confidential files. Continue?")) {
           sourceInput.dataset.mode = "ai";
           sourceInput.click();
         }

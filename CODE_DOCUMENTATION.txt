@@ -37,10 +37,10 @@ web/
     confirmation. Generated cards are returned to the browser and saved there.
 
 api/
-    Small Node HTTP service for AI flashcard generation. It keeps the OpenAI
+    Small Node HTTP service for AI flashcard generation. It keeps the Gemini
     API key in the server environment, enforces request-size and per-IP rate
     limits, restricts browser origins, and returns validated card objects.
-    Source text is sent to OpenAI only when the user chooses the AI import.
+    Source text is sent to Gemini only when the user chooses the AI import.
 
 compose.yaml
     Runs the container, mounts persistent application data, and exposes the
