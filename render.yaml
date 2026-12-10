@@ -4,3 +4,18 @@ services:
     runtime: static
     buildCommand: ""
     staticPublishPath: ./web
+  - type: web
+    name: smart-study-ai-api
+    runtime: node
+    plan: free
+    rootDir: api
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      - key: ALLOWED_ORIGINS
+        value: https://smart-study.onrender.com

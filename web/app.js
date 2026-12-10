@@ -3,12 +3,19 @@
 (() => {
   const STORAGE_KEY = "smart-study-web-v1";
   const THEME_KEY = "smart-study-web-theme";
+  const AI_API_URL = window.SMART_STUDY_AI_API_URL ??
+    (["localhost", "127.0.0.1"].includes(window.location.hostname)
+      ? "http://localhost:3000"
+      : "https://smart-study-ai-api.onrender.com");
   const main = document.querySelector("#main");
   const dialog = document.querySelector("#edit-dialog");
   const backupInput = document.querySelector("#backup-file");
+  const sourceInput = document.querySelector("#source-file");
   const toast = document.querySelector("#toast");
   const state = { data: { sets: [] }, page: "dashboard", setId: null, cardIndex: 0, revealed: false, quiz: null };
   let toastTimer;
+  let pdfJsPromise;
+  let mammothPromise;
 
   function showToast(message) {
     toast.textContent = message;
@@ -143,7 +150,11 @@
     main.innerHTML = `
       <section class="page-heading">
         <div><h1>Your study dashboard</h1><p class="subtitle">Build a routine, one small session at a time.</p></div>
-        <button class="button primary" data-action="new-set">+ New study set</button>
+        <div class="page-actions">
+          <button class="button secondary" data-action="create-from-file">Create from file</button>
+          <button class="button secondary" data-action="ai-create-from-file" title="Use AI to identify concepts and infer definitions">Create with AI</button>
+          <button class="button primary" data-action="new-set">+ New study set</button>
+        </div>
       </section>
       <section class="stats-grid" aria-label="Study totals">
         <article class="stat-card"><span class="stat-label">STUDY SETS</span><strong class="stat-value">${state.data.sets.length}</strong></article>
@@ -353,6 +364,227 @@
     dialog.querySelector('input[name="front"]').focus();
   }
 
+  function getFileExtension(file) {
+    return file.name.split(".").pop().toLowerCase();
+  }
+
+  async function loadPdfJs() {
+    pdfJsPromise ??= import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs")
+      .catch(error => {
+        pdfJsPromise = null;
+        throw new Error(`Could not load the PDF reader: ${error.message}`);
+      });
+    const pdfjs = await pdfJsPromise;
+    pdfjs.GlobalWorkerOptions.workerSrc =
+      "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+    return pdfjs;
+  }
+
+  function loadMammoth() {
+    if (window.mammoth) return Promise.resolve(window.mammoth);
+    mammothPromise ??= new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/mammoth@1.9.0/mammoth.browser.min.js";
+      script.onload = () => window.mammoth
+        ? resolve(window.mammoth)
+        : reject(new Error("The Word document reader did not load."));
+      script.onerror = () => reject(new Error("Could not load the Word document reader. Check your internet connection and try again."));
+      document.head.append(script);
+    }).catch(error => {
+      mammothPromise = null;
+      throw error;
+    });
+    return mammothPromise;
+  }
+
+  async function extractFileText(file, extension) {
+    if (file.size > 15 * 1024 * 1024) {
+      throw new Error("Please choose a file smaller than 15 MB.");
+    }
+
+    if (extension === "pdf") {
+      const pdfjs = await loadPdfJs();
+      const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      if (pdf.numPages > 150) throw new Error("Please use a PDF with 150 pages or fewer.");
+      const pages = [];
+      for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+        const page = await pdf.getPage(pageNumber);
+        const content = await page.getTextContent();
+        pages.push(content.items.map(item => `${item.str}${item.hasEOL ? "\n" : " "}`).join(""));
+      }
+      return pages.join("\n");
+    }
+
+    if (extension === "docx") {
+      const mammoth = await loadMammoth();
+      const result = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+      return result.value;
+    }
+
+    if (["txt", "md", "markdown", "csv"].includes(extension)) return file.text();
+    throw new Error("Supported files: PDF, DOCX, TXT, Markdown, and CSV.");
+  }
+
+  function parseCsvRow(row) {
+    const fields = [];
+    let field = "";
+    let quoted = false;
+    for (let index = 0; index < row.length; index++) {
+      const character = row[index];
+      if (character === '"' && quoted && row[index + 1] === '"') {
+        field += '"';
+        index++;
+      } else if (character === '"') {
+        quoted = !quoted;
+      } else if (character === "," && !quoted) {
+        fields.push(field.trim());
+        field = "";
+      } else {
+        field += character;
+      }
+    }
+    fields.push(field.trim());
+    return fields;
+  }
+
+  function cleanStudyText(text) {
+    return text
+      .replace(/\u0000/g, "")
+      .replace(/\r\n?/g, "\n")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+      .replace(/^\s{0,3}#{1,6}\s*/gm, "")
+      .replace(/^\s*[-*+]\s+/gm, "")
+      .replace(/[*_~`]/g, "")
+      .replace(/[ \t]+/g, " ")
+      .trim();
+  }
+
+  function makeCardFromSentence(value) {
+    const sentence = value.trim().replace(/^[\s"'“”]+|[\s"'“”]+$/g, "").replace(/[.!?]+$/, "");
+    if (sentence.length < 20) return null;
+
+    const explicitPair = sentence.match(/^(.{2,80}?)\s*(?:::|=>|->|[—–]|:| = )\s*(.{4,})$/);
+    if (explicitPair && explicitPair[2].split(/\s+/).length >= 2) {
+      return { front: `What is ${explicitPair[1].trim()}?`, back: explicitPair[2].trim() };
+    }
+
+    const definition = sentence.match(/^(.{2,80}?)\s+(is defined as|are defined as|refers to|means|describes|is|are)\s+(.{8,})$/i);
+    if (definition && definition[3].split(/\s+/).length >= 2) {
+      const questionWord = definition[2].toLowerCase() === "are" || definition[2].toLowerCase() === "are defined as" ? "are" : "is";
+      return { front: `What ${questionWord} ${definition[1].trim()}?`, back: definition[3].trim() };
+    }
+
+    const relationship = sentence.match(/^(.{2,70}?)\s+(cause|causes|produce|produces|create|creates|contain|contains|include|includes|require|requires|use|uses|convert|converts|absorb|absorbs|release|releases|increase|increases|decrease|decreases|store|stores|transport|transports|protect|protects|surround|surrounds)\s+(.{3,})$/i);
+    if (relationship) {
+      const baseVerb = relationship[2].toLowerCase().replace(/s$/, "");
+      return { front: `What does ${relationship[1].trim()} ${baseVerb}?`, back: relationship[3].trim() };
+    }
+
+    const words = [...sentence.matchAll(/[A-Za-z0-9][A-Za-z0-9'-]*/g)];
+    const answerWord = [...words].reverse().find(match => match[0].length >= 4 &&
+      !/^(about|after|also|been|being|from|into|more|most|only|other|same|some|such|than|that|their|there|these|they|this|through|under|were|what|when|where|which|while|with|within|would)$/i.test(match[0]));
+    if (!answerWord || words.length < 7 || sentence.length < 40) return null;
+    const answer = answerWord[0];
+    const answerIndex = sentence.toLowerCase().lastIndexOf(answer.toLowerCase());
+    return {
+      front: `Complete the statement: ${sentence.slice(0, answerIndex)}____${sentence.slice(answerIndex + answer.length)}?`,
+      back: answer
+    };
+  }
+
+  function generateCards(text, isCsv) {
+    if (text.length > 500_000) throw new Error("This file has too much text to process (maximum 500,000 characters).");
+
+    if (isCsv) {
+      const rows = text.split(/\n/).map(parseCsvRow).filter(row => row.length >= 2 && row[0] && row.slice(1).some(Boolean));
+      const first = rows[0] ?? [];
+      const hasHeader = /^(front|term|question|word)$/i.test(first[0]) &&
+        /^(back|definition|answer|meaning)$/i.test(first[1] ?? "");
+      const cards = (hasHeader ? rows.slice(1) : rows).slice(0, 150).map(row => ({
+        front: row[0].slice(0, 1000),
+        back: row.slice(1).filter(Boolean).join(", ").slice(0, 2000)
+      })).filter(card => card.front && card.back);
+      return cards;
+    }
+
+    const candidates = cleanStudyText(text)
+      .split(/\n+/)
+      .flatMap(line => line.match(/[^.!?]+[.!?]?/g) ?? [])
+      .map(line => line.trim())
+      .filter(Boolean);
+    const unique = new Map();
+    for (const candidate of candidates) {
+      const card = makeCardFromSentence(candidate);
+      if (!card || card.front.length > 1000 || card.back.length > 2000) continue;
+      const key = `${card.front.toLowerCase()}\n${card.back.toLowerCase()}`;
+      if (!unique.has(key)) unique.set(key, card);
+      if (unique.size >= 150) break;
+    }
+    return [...unique.values()];
+  }
+
+  async function generateCardsWithAI(text) {
+    if (text.length > 50_000) {
+      throw new Error("AI import supports up to 50,000 characters at a time. Try a shorter document.");
+    }
+    let response;
+    try {
+      response = await fetch(`${AI_API_URL}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text })
+      });
+    } catch {
+      throw new Error("Could not reach the AI service. It may still be starting; wait a minute and try again.");
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error ?? `AI generation failed (HTTP ${response.status}).`);
+    if (!Array.isArray(result.cards)) throw new Error("The AI service returned an invalid card list.");
+    return result.cards
+      .filter(card => card && typeof card.front === "string" && typeof card.back === "string")
+      .map(card => ({ front: card.front.trim(), back: card.back.trim() }))
+      .filter(card => card.front && card.back && card.front.length <= 1000 && card.back.length <= 2000)
+      .slice(0, 40);
+  }
+
+  async function createSetFromFile(file, useAI = false) {
+    try {
+      showToast(`${useAI ? "Reading for AI" : "Reading"} ${file.name}…`);
+      const extension = getFileExtension(file);
+      const text = await extractFileText(file, extension);
+      const cards = useAI ? await generateCardsWithAI(text) : generateCards(text, extension === "csv");
+      if (!cards.length) {
+        throw new Error("I couldn’t find enough text to make cards. Scanned PDFs need OCR; for text notes, try definition lines such as “Term: meaning.”");
+      }
+      const title = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 100) || "Imported notes";
+      const set = {
+        id: newId(),
+        title,
+        description: `Flashcards created from ${file.name}`,
+        createdAt: new Date().toISOString(),
+        cards: cards.map(card => ({
+          id: newId(), front: card.front, back: card.back, status: "NEEDS_REVIEW", createdAt: new Date().toISOString()
+        })),
+        attempts: [],
+        lastStudiedAt: null
+      };
+      state.data.sets.push(set);
+      if (!persist()) {
+        state.data.sets = state.data.sets.filter(item => item.id !== set.id);
+        return;
+      }
+      state.setId = set.id;
+      state.cardIndex = 0;
+      state.revealed = false;
+      navigate("flashcards");
+      showToast(`Created ${cards.length} flashcards from ${file.name}. Review and edit them as needed.`);
+    } catch (error) {
+      showToast(`Could not create flashcards: ${error.message}`);
+    }
+  }
+
   function shuffle(items) {
     for (let index = items.length - 1; index > 0; index--) {
       const swap = Math.floor(Math.random() * (index + 1));
@@ -434,6 +666,16 @@
         setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
         break;
       case "new-set": openSetDialog(); break;
+      case "create-from-file":
+        sourceInput.dataset.mode = "local";
+        sourceInput.click();
+        break;
+      case "ai-create-from-file":
+        if (window.confirm("AI import sends the document’s extracted text to OpenAI to create study cards. Continue?")) {
+          sourceInput.dataset.mode = "ai";
+          sourceInput.click();
+        }
+        break;
       case "edit-set": if (set) openSetDialog(set); break;
       case "delete-set":
         if (set && window.confirm(`Delete "${set.title}" and all its flashcards and quiz history?`)) {
@@ -524,6 +766,14 @@
   backupInput.addEventListener("change", () => {
     if (backupInput.files?.[0]) importBackup(backupInput.files[0]);
   });
+  sourceInput.addEventListener("change", () => {
+    const file = sourceInput.files?.[0];
+    const useAI = sourceInput.dataset.mode === "ai";
+    sourceInput.dataset.mode = "local";
+    if (file) createSetFromFile(file, useAI);
+    sourceInput.value = "";
+  });
+  sourceInput.addEventListener("cancel", () => { sourceInput.dataset.mode = "local"; });
   dialog.addEventListener("click", event => {
     if (event.target === dialog) dialog.close();
   });

@@ -4,11 +4,15 @@ Smart Study is a Java desktop study app built with JavaFX and SQLite. Create stu
 
 The repository also includes a browser-based edition in `web/`, configured for one-click static hosting on Render. It saves data in that browser's local storage; use Export/Import to move or back up your study data. Browser data is not shared between visitors or devices.
 
+On the browser dashboard, choose **Create from file** for local text-pattern card creation, or **Create with AI** to identify important concepts and infer definitions from context. Both support PDF, DOCX, TXT, Markdown, and CSV; PDF and Word readers load from a CDN, and scanned/image-only PDFs need OCR first. AI mode sends the extracted text (up to 50,000 characters) to OpenAI after you confirm. Review and edit the generated cards.
+
 ## Deploy the web edition to Render
 
-1. In Render, choose **New → Blueprint** and connect the `Vinny-gg/Smart-study-app` GitHub repository. The `render.yaml` blueprint creates a free static site from the `web/` directory.
-2. After deployment completes, open the `onrender.com` URL Render provides.
-3. Use **Export** periodically to download a JSON backup. To continue on another browser, use **Import** and select that backup.
+1. In Render, choose **New → Blueprint** and connect the `Vinny-gg/Smart-study-app` GitHub repository. The `render.yaml` blueprint creates the free static site from `web/` and the Node AI service from `api/`.
+2. Set `OPENAI_API_KEY` in the `smart-study-ai-api` service's Render environment variables. Keep the key in Render; never add it to the browser code or GitHub. Set `ALLOWED_ORIGINS` to the exact public URL of your static site if it differs from `https://smart-study.onrender.com`.
+3. After deployment completes, open the `onrender.com` URL Render provides.
+4. OpenAI API usage may incur charges; set a usage limit in your OpenAI account. The AI service limits each request to 50,000 characters, each IP to five requests per ten minutes, and all users together to 30 requests per day.
+5. Use **Export** periodically to download a JSON backup. To continue on another browser, use **Import** and select that backup.
 
 The Render site is the browser edition; the JavaFX application remains available for local and Docker use below.
 
@@ -55,6 +59,7 @@ src/main/java/com/smartstudy/
 src/main/resources/styles.css
 src/test/java/  Focused database and study-flow tests
 web/            Static browser edition for Render hosting
+api/            Small Node service that keeps the OpenAI API key server-side
 render.yaml     Render Blueprint for the static site
 ```
 

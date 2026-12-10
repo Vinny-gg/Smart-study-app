@@ -22,14 +22,25 @@ Dockerfile
     dependencies, then compiles and verifies the application.
 
 render.yaml
-    Render Blueprint that publishes the browser edition as a static site from
-    the web/ directory.
+    Render Blueprint that publishes the browser edition from web/ and the
+    AI API service from api/.
 
 web/
     Self-contained browser edition, with HTML, CSS, and JavaScript. Render
     serves these files directly; no Java process or database server is needed.
     Study data is stored in each browser's local storage and can be exported
-    to or imported from a JSON backup file.
+    to or imported from a JSON backup file. Create from file extracts text
+    from PDF, DOCX, TXT, Markdown, and CSV files in the browser, then creates
+    an editable study set using local text-pattern heuristics. PDF and DOCX
+    readers load from a CDN; the uploaded files themselves are not sent away.
+    Create with AI sends extracted text to the API service only after user
+    confirmation. Generated cards are returned to the browser and saved there.
+
+api/
+    Small Node HTTP service for AI flashcard generation. It keeps the OpenAI
+    API key in the server environment, enforces request-size and per-IP rate
+    limits, restricts browser origins, and returns validated card objects.
+    Source text is sent to OpenAI only when the user chooses the AI import.
 
 compose.yaml
     Runs the container, mounts persistent application data, and exposes the
