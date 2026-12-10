@@ -18,4 +18,4 @@ services:
       - key: OPENAI_MODEL
         value: gpt-4o-mini
       - key: ALLOWED_ORIGINS
-        value: https://smart-study.onrender.com
+        value: https://smart-study-ggrw.onrender.com

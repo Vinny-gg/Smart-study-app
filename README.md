@@ -9,7 +9,7 @@ On the browser dashboard, choose **Create from file** for local text-pattern car
 ## Deploy the web edition to Render
 
 1. In Render, choose **New → Blueprint** and connect the `Vinny-gg/Smart-study-app` GitHub repository. The `render.yaml` blueprint creates the free static site from `web/` and the Node AI service from `api/`.
-2. Set `OPENAI_API_KEY` in the `smart-study-ai-api` service's Render environment variables. Keep the key in Render; never add it to the browser code or GitHub. Set `ALLOWED_ORIGINS` to the exact public URL of your static site if it differs from `https://smart-study.onrender.com`.
+2. Set `OPENAI_API_KEY` in the `smart-study-ai-api` service's Render environment variables. Keep the key in Render; never add it to the browser code or GitHub. `ALLOWED_ORIGINS` is set to `https://smart-study-ggrw.onrender.com`; update it if Render gives your static site a different URL.
 3. After deployment completes, open the `onrender.com` URL Render provides.
 4. OpenAI API usage may incur charges; set a usage limit in your OpenAI account. The AI service limits each request to 50,000 characters, each IP to five requests per ten minutes, and all users together to 30 requests per day.
 5. Use **Export** periodically to download a JSON backup. To continue on another browser, use **Import** and select that backup.
