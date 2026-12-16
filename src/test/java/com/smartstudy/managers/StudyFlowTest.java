@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -61,8 +62,34 @@ class StudyFlowTest {
         int setId = sets.create("History", "");
         cards.create(setId, "Question", "Answer");
         sets.delete(setId);
-        assertTrue(sets.getAll().isEmpty());
-        assertTrue(progress.getAllProgress().isEmpty());
+        assertTrue(sets.getById(setId).isEmpty());
+        assertTrue(progress.getAllProgress().stream().noneMatch(item -> item.setId() == setId));
+    }
+
+    @Test
+    void initializesBuiltInImageGenerationSetOnce() throws Exception {
+        var builtInSet = sets.getAll().stream()
+                .filter(set -> set.title().equals("Image Generation and GANs"))
+                .findFirst()
+                .orElseThrow();
+        var builtInCards = cards.getForSet(builtInSet.id());
+
+        assertEquals(19, builtInCards.size());
+        assertEquals(List.of(
+                "Synthetic training dataset", "Computational efficiency", "Style adherence", "Biases",
+                "Activation function", "Backpropagation", "Gradient descent", "Epoch", "Transparency",
+                "GAN (generative adversarial network)", "Generator", "Discriminator", "Noise vector",
+                "Adversarial dynamic", "Mode collapse", "Hybrid model", "VAE (variational autoencoder)",
+                "Latent space", "Flow-based model"
+        ), builtInCards.stream().map(Flashcard::front).toList());
+        assertTrue(builtInCards.stream().allMatch(card -> !card.front().isBlank() && !card.back().isBlank()));
+
+        database.initialize();
+
+        assertEquals(1, sets.getAll().stream()
+                .filter(set -> set.title().equals("Image Generation and GANs"))
+                .count());
+        assertEquals(19, cards.getForSet(builtInSet.id()).size());
     }
 
     @Test

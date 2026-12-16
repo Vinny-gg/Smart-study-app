@@ -81,7 +81,8 @@ src/main/java/com/smartstudy/controllers/
 
 src/main/java/com/smartstudy/database/DatabaseManager.java
     Creates SQLite connections, enables foreign-key enforcement, chooses the
-    database file path, and initializes tables if they do not already exist.
+    database file path, initializes tables, and seeds the built-in image
+    generation study set once without overwriting existing study content.
 
 src/main/java/com/smartstudy/managers/
     StudySetManager.java

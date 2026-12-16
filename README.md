@@ -4,6 +4,8 @@ Smart Study is a Java desktop study app built with JavaFX and SQLite. Create stu
 
 The repository also includes a browser-based edition in `web/`, configured for one-click static hosting on Render. It saves data in that browser's local storage; use Export/Import to move or back up your study data. Browser data is not shared between visitors or devices.
 
+New desktop and browser installations include an **Image Generation and GANs** study set with 19 defined terms. Existing databases and browsers receive the set once without replacing their saved study content.
+
 On the browser dashboard, choose **Create from file** for local text-pattern card creation, or **Create with AI** to identify important concepts and infer definitions from context. Both support PDF, DOCX, TXT, Markdown, and CSV; PDF and Word readers load from a CDN, and scanned/image-only PDFs need OCR first. AI mode sends the extracted text (up to 50,000 characters) to Google Gemini after you confirm. The configured Gemini free tier may use submitted content to improve Google products; do not use confidential files. Review and edit the generated cards.
 
 ## Deploy the web edition to Render

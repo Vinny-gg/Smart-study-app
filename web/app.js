@@ -2,7 +2,30 @@
 
 (() => {
   const STORAGE_KEY = "smart-study-web-v1";
+  const SEED_VERSION_KEY = "smart-study-seed-image-generation-gans-v1";
   const THEME_KEY = "smart-study-web-theme";
+  const BUILT_IN_SET_TITLE = "Image Generation and GANs";
+  const BUILT_IN_CARDS = [
+    ["Synthetic training dataset", "A collection of artificially generated or modified examples used to train or supplement a model, often when real data is limited, sensitive, or costly to collect."],
+    ["Computational efficiency", "How effectively a model uses computing resources such as processing time, memory, and energy to train or generate images."],
+    ["Style adherence", "The degree to which generated images consistently follow a requested visual style, such as a medium, artist-inspired look, or set of design traits."],
+    ["Biases", "Systematic skews in training data or model behavior that can cause generated images to overrepresent, underrepresent, or stereotype people and subjects."],
+    ["Activation function", "A function applied to a neural network unit's weighted input that introduces nonlinearity, allowing the network to learn complex patterns."],
+    ["Backpropagation", "A training procedure that calculates how each model parameter contributed to an error and propagates gradients backward through the network using the chain rule."],
+    ["Gradient descent", "An optimization method that repeatedly adjusts model parameters in the direction that reduces the loss, using gradients of that loss."],
+    ["Epoch", "One complete pass through all examples in a training dataset."],
+    ["Transparency", "How clearly a model's training data, design, limitations, and generated-content practices are communicated and made understandable."],
+    ["GAN (generative adversarial network)", "A generative model made of two neural networks, a generator and a discriminator, trained in competition so the generator learns to create realistic samples."],
+    ["Generator", "The network in a GAN that transforms a noise vector or other input into a synthetic sample, such as an image."],
+    ["Discriminator", "The network in a GAN that evaluates samples and predicts whether they come from the training data or were produced by the generator."],
+    ["Noise vector", "A vector of randomly sampled numbers supplied to a generator; different vectors can produce different synthetic outputs."],
+    ["Adversarial dynamic", "The competitive training feedback between a GAN's generator and discriminator, where each network's improvement challenges the other."],
+    ["Mode collapse", "A GAN failure in which the generator produces only a narrow range of outputs and misses much of the variety present in the training data."],
+    ["Hybrid model", "A model that combines components or methods from different model families to use their complementary strengths."],
+    ["VAE (variational autoencoder)", "A generative model whose encoder maps input data to a probability distribution in a latent space and whose decoder reconstructs or generates data from samples in that space."],
+    ["Latent space", "A learned, usually lower-dimensional representation where points encode meaningful features of data; nearby points often correspond to similar outputs."],
+    ["Flow-based model", "A generative model that uses a sequence of invertible transformations to map a simple probability distribution to complex data, while allowing exact likelihood calculations."]
+  ];
   const AI_API_URL = window.SMART_STUDY_AI_API_URL ??
     (["localhost", "127.0.0.1"].includes(window.location.hostname)
       ? "http://localhost:3000"
@@ -35,14 +58,40 @@
   }
 
   function loadData() {
+    let data;
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (!saved) return { sets: [] };
-      return normalizeData(JSON.parse(saved));
+      data = saved ? normalizeData(JSON.parse(saved)) : { sets: [] };
     } catch (error) {
       showToast(`Could not load saved data: ${error.message}`);
       return { sets: [] };
     }
+    try {
+      if (localStorage.getItem(SEED_VERSION_KEY) !== "1") {
+        if (!data.sets.some(set => set.title === BUILT_IN_SET_TITLE)) {
+          data.sets.push({
+            id: newId(),
+            title: BUILT_IN_SET_TITLE,
+            description: "Key concepts in image generation, neural network training, GANs, and related generative models.",
+            createdAt: new Date().toISOString(),
+            cards: BUILT_IN_CARDS.map(([front, back]) => ({
+              id: newId(),
+              front,
+              back,
+              status: "NEEDS_REVIEW",
+              createdAt: new Date().toISOString()
+            })),
+            attempts: [],
+            lastStudiedAt: null
+          });
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        localStorage.setItem(SEED_VERSION_KEY, "1");
+      }
+    } catch (error) {
+      showToast(`Could not add the built-in study set: ${error.message}`);
+    }
+    return data;
   }
 
   function normalizeData(parsed) {
